@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestión - Iglesia Bautista Renacer</title>
+    <script src="cdn.sheetjs.com"></script>
+    <style>
+        :root { --primary: #1a4a7c; --accent: #27ae60; --danger: #e74c3c; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; padding: 20px; }
+        .container { max-width: 750px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        .header { text-align: center; border-bottom: 3px solid var(--primary); margin-bottom: 20px; padding-bottom: 10px; }
+        .header h1 { color: var(--primary); margin: 0; font-size: 24px; }
+
+        .auth-section { display: flex; justify-content: center; gap: 10px; margin-bottom: 20px; }
+        #admin-panel { display: none; } /* Oculto por defecto */
+
+        .admin-section { background: #f8f9fa; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #ddd; }
+        .input-group { display: flex; gap: 8px; margin-top: 10px; }
+        
+        .stats { display: flex; justify-content: space-around; margin-bottom: 20px; font-weight: bold; }
+        
+        .controls { display: flex; gap: 10px; margin-bottom: 15px; align-items: center; }
+        input { padding: 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; }
+        input[type="text"] { flex-grow: 1; }
+        input[type="date"] { flex-grow: 0.5; }
+
+        .btn { padding: 10px 15px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; color: white; transition: 0.2s; }
+        .btn-primary { background: var(--primary); }
+        .btn-accent { background: var(--accent); }
+        
+        .member-list { border: 1px solid #eee; border-radius: 8px; }
+        .member-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid #f0f0f0; }
+        
+        .actions { display: flex; gap: 5px; align-items: center; }
+        .btn-check { width: 90px; padding: 7px; border-radius: 15px; border: 1px solid #ccc; background: white; cursor: pointer; font-size: 0.85em; }
+        .btn-check.present { background: var(--accent); color: white; border-color: var(--accent); }
+        .btn-edit { background: none; border: none; color: var(--primary); cursor: pointer; font-size: 18px; padding: 0 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>Iglesia Bautista Renacer</h1>
+        <p id="current-date" style="color: #666;"></p>
+    </div>
+
+    <!-- Autenticación simple -->
+    <div class="auth-section" id="login-panel">
+        <input type="password" id="admin-pass" placeholder="Contraseña Admin">
+        <button class="btn btn-primary" onclick="login()">Entrar</button>
+    </div>
+
+    <!-- Panel de Administración (oculto) -->
+    <div id="admin-panel">
+        <div class="admin-section">
+            <strong>Gestión de Miembros:</strong>
+            <div class="input-group">
+                <input type="text" id="new-member-name" placeholder="Nombre completo...">
+                <button class="btn btn-primary" onclick="addMember()">Añadir Miembro</button>
+            </div>
+        </div>
+    </div>
+    
+    <div class="stats">
+        <div>Total: <span id="total-count">0</span></div>
+        <div style="color: var(--accent);">Presentes: <span id="present-count">0</span></div>
+    </div>
+
+    <div class="controls">
+        <input type="date" id="attendance-date">
+        <input type="text" id="search" placeholder="🔍 Buscar..." onkeyup="filterMembers()">
+        <button class="btn btn-primary" onclick="saveAndRender()">Guardar Asistencia</button>
+        <button class="btn btn-accent" onclick="exportToExcel()">Excel</button>
+    </div>
+
+    <div id="member-list" class="member-list"></div>
+</div>
+
+<script>
+    // La contraseña está aquí. Recuerda que no es seguro.
+    const ADMIN_PASSWORD = "admin123";
+    let dataActual = JSON.parse(localStorage.getItem('asistencia_renacer_2025')) || [];
+    const dateInput = document.getElementById('attendance-date');
+
+    // Inicializar fecha actual en el input del calendario
+    dateInput.value = new Date().toISOString().slice(0, 10);
+    
+    function login() {
+        const pass = document.getElementById('admin-pass').value;
+        if (pass === ADMIN_PASSWORD) {
+            document.getElementById('login-panel').style.display = 'none';
+            document.getElementById('admin-panel').style.display = 'block';
+            alert("Acceso de administración concedido.");
+        } else {
+            alert("Contraseña incorrecta.");
+        }
+    }
+
+    function render() {
+        // ... (resto de la función render() sin cambios significativos) ...
+        const listElement = document.getElementById('member-list');
+        const presentCount = dataActual.filter(m => m.estatus === "Presente").length;
+        
+        document.getElementById('total-count').innerText = dataActual.length;
+        document.getElementById('present-count').innerText = presentCount;
+        document.getElementById('current-date').innerText = new Date(dateInput.value + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+        if (dataActual.length === 0) {
+            listElement.innerHTML = '<p style="text-align:center; color: #999; padding: 20px;">No hay miembros registrados.</p>';
+            return;
+        }
+
+        listElement.innerHTML = dataActual.map(m => `
+            <div class="member-item">
+                <span>${m.nombre}</span>
+                <div class="actions">
+                    <button class="btn-check ${m.estatus === 'Presente' ? 'present' : ''}" onclick="toggleAttendance(${m.id})">
+                        ${m.estatus}
+                    </button>
+                    <button class="btn-edit" onclick="editMemberName(${m.id})" title="Editar nombre">✏️</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    // AÑADIR MIEMBRO (Solo visible para Admin)
+    function addMember() {
+        const nameInput = document.getElementById('new-member-name');
+        const nombre = nameInput.value.trim();
+        if (nombre === "") return alert("Escribe un nombre válido");
+        const nuevoMiembro = { id: Date.now(), nombre: nombre, estatus: "Ausente" };
+        dataActual.push(nuevoMiembro);
+        nameInput.value = "";
+        saveAndRender();
+    }
+    
+    // MODIFICAR NOMBRE (Solo visible para Admin)
+    function editMemberName(id) {
+        const miembro = dataActual.find(m => m.id === id);
+        const nuevoNombre = prompt("Introduce el nuevo nombre:", miembro.nombre);
+        if (nuevoNombre && nuevoNombre.trim() !== "") {
+            miembro.nombre = nuevoNombre.trim();
+            saveAndRender();
+        }
+    }
+
+    function toggleAttendance(id) {
+        const miembro = dataActual.find(m => m.id === id);
+        miembro.estatus = miembro.estatus === "Presente" ? "Ausente" : "Presente";
+        saveAndRender();
+    }
+
+    function saveAndRender() {
+        // Esta función se llama al hacer clic en "Guardar Asistencia" o al alternar estatus/editar/añadir
+        localStorage.setItem('asistencia_renacer_2025', JSON.stringify(dataActual));
+        render(); // Repintar la lista
+    }
+
+    function exportToExcel() {
+        const fechaSeleccionada = dateInput.value;
+        const rows = dataActual.map(m => ({
+            "Iglesia": "Iglesia Bautista Renacer",
+            "Nombre": m.nombre,
+            "Estado": m.estatus,
+            "Fecha Reporte": fechaSeleccionada
+        }));
+        
+        const worksheet = XLSX.utils.json_to_sheet(rows);
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, "Asistencia");
+        XLSX.writeFile(workbook, `Asistencia_Renacer_${fechaSeleccionada}.xlsx`);
+    }
+
+    function filterMembers() {
+        const term = document.getElementById('search').value.toLowerCase();
+        const items = document.getElementsByClassName('member-item');
+        Array.from(items).forEach(item => {
+            const name = item.querySelector('span').innerText.toLowerCase();
+            item.style.display = name.includes(term) ? 'flex' : 'none';
+        });
+    }
+
+    // Re-renderiza al cambiar la fecha para que el reporte Excel use la fecha correcta
+    dateInput.addEventListener('change', render);
+
+    render();
+</script>
+
+</body>
+</html>
